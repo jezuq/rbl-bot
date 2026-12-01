@@ -87,6 +87,8 @@ app.post("/api/create-order-channel", async (req, res) => {
       hideChannelFromCustomer = false,
     } = req.body || {};
 
+    console.log("Sipariş isteği geldi:", { orderCode, discordUserId });
+
     if (!discordUserId || !/^\d{17,20}$/.test(String(discordUserId).trim())) {
       return res.status(400).json({
         ok: false,
@@ -134,16 +136,20 @@ app.post("/api/create-order-channel", async (req, res) => {
             ],
         deny: hideChannelFromCustomer ? [PermissionFlagsBits.ViewChannel] : [],
       },
-      {
+    ];
+
+    if (client.user?.id) {
+      permissionOverwrites.push({
         id: client.user.id,
         allow: [
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.ReadMessageHistory,
           PermissionFlagsBits.ManageChannels,
           PermissionFlagsBits.ManageRoles,
         ],
-      },
-    ];
+      });
+    }
 
     if (STAFF_ROLE_ID) {
       permissionOverwrites.push({
