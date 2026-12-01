@@ -1,12 +1,12 @@
-const express = require("express");
-const cors = require("cors");
-const {
+import express from "express";
+import cors from "cors";
+import {
   Client,
   GatewayIntentBits,
   EmbedBuilder,
   PermissionFlagsBits,
   ChannelType,
-} = require("discord.js");
+} from "discord.js";
 
 const app = express();
 app.use(cors());
@@ -99,7 +99,6 @@ app.post("/api/create-order-channel", async (req, res) => {
       });
     }
 
-    // Müşteriye onay rolünü ver (hata alırsa kanal oluşturmayı durdurma)
     if (APPROVED_ROLE_ID) {
       await member.roles.add(APPROVED_ROLE_ID).catch((err) => {
         console.warn("Onay rolü verilemedi:", err.message);
