@@ -120,7 +120,18 @@ app.post("/api/create-order-channel", async (req, res) => {
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
     const channelName = `siparis-${safeCodeSlug}-${randomSuffix}`;
 
-    const permissionOverwrites = [
+    const createPayload = {
+      name: channelName,
+      type: ChannelType.GuildText,
+    };
+
+    if (DETAILS_CATEGORY_ID && /^\d{17,20}$/.test(String(DETAILS_CATEGORY_ID).trim())) {
+      createPayload.parent = String(DETAILS_CATEGORY_ID).trim();
+    }
+
+    const channel = await guild.channels.create(createPayload);
+
+    const overwrites = [
       {
         id: guild.roles.everyone.id,
         deny: [PermissionFlagsBits.ViewChannel],
@@ -139,7 +150,7 @@ app.post("/api/create-order-channel", async (req, res) => {
     ];
 
     if (client.user?.id) {
-      permissionOverwrites.push({
+      overwrites.push({
         id: client.user.id,
         allow: [
           PermissionFlagsBits.ViewChannel,
@@ -151,23 +162,19 @@ app.post("/api/create-order-channel", async (req, res) => {
       });
     }
 
-    if (STAFF_ROLE_ID) {
-      permissionOverwrites.push({
-        id: STAFF_ROLE_ID,
+    if (STAFF_ROLE_ID && /^\d{17,20}$/.test(String(STAFF_ROLE_ID).trim())) {
+      overwrites.push({
+        id: String(STAFF_ROLE_ID).trim(),
         allow: [
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
           PermissionFlagsBits.ReadMessageHistory,
-          PermissionFlagsBits.ManageChannels,
         ],
       });
     }
 
-    const channel = await guild.channels.create({
-      name: channelName,
-      type: ChannelType.GuildText,
-      parent: DETAILS_CATEGORY_ID || undefined,
-      permissionOverwrites,
+    await channel.permissionOverwrites.set(overwrites).catch((err) => {
+      console.warn("Kanal izinleri ayarlanırken uyarı:", err.message);
     });
 
     const championsText = formatChampionsText({ champions, champion });
