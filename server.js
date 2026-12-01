@@ -1,117 +1,234 @@
-import express from "express";
-import cors from "cors";
-import { Client, GatewayIntentBits, ChannelType, PermissionFlagsBits, EmbedBuilder } from "discord.js";
+const express = require("express");
+const cors = require("cors");
+const {
+  Client,
+  GatewayIntentBits,
+  EmbedBuilder,
+  PermissionFlagsBits,
+  ChannelType,
+} = require("discord.js");
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
-const BOT_TOKEN = process.env.DISCORD_BOT_TOKEN;
-const GUILD_ID = process.env.DISCORD_GUILD_ID;
-const DETAILS_CATEGORY_ID = process.env.DISCORD_DETAILS_CATEGORY_ID || "1574577442847330395";
-const APPROVED_ROLE_ID = process.env.DISCORD_APPROVED_ROLE_ID || null;
-const STAFF_ROLE_ID = "1577108233825296504";
+const PORT = process.env.PORT || 3000;
+
+const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN;
+const GUILD_ID = process.env.DISCORD_GUILD_ID || "1574572802802057348";
+const DETAILS_CATEGORY_ID =
+  process.env.DISCORD_DETAILS_CATEGORY_ID || "1574577442847330395";
+const APPROVED_ROLE_ID =
+  process.env.DISCORD_APPROVED_ROLE_ID || "1574575575643717813";
+const STAFF_ROLE_ID =
+  process.env.DISCORD_STAFF_ROLE_ID || "1577108233825296504";
+
+if (!DISCORD_BOT_TOKEN) {
+  console.error("HATA: DISCORD_BOT_TOKEN ortam değişkeni tanımlı değil.");
+  process.exit(1);
+}
 
 const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
+  intents: [GatewayIntentBits.Guilds],
 });
 
-client.once("ready", () => {
-    console.log(`Bot aktif: ${client.user.tag}`);
+client.once("clientReady", () => {
+  console.log(`Bot aktif: ${client.user.tag}`);
+});
+
+function formatOptionsText(options = {}) {
+  const flash = options.flash || "D";
+  const offline = options.offline ? "Evet" : "Hayır";
+  const extraWin = options.extraWin ? "Evet" : "Hayır";
+  const stream = options.stream ? "Evet" : "Hayır";
+  const priority = options.priority ? "Evet" : "Hayır";
+
+  return [
+    `**Flash:** ${flash}`,
+    `**Çevrimdışı:** ${offline}`,
+    `**+1 Win:** ${extraWin}`,
+    `**Yayın:** ${stream}`,
+    `**Öncelik:** ${priority}`,
+  ].join(" • ");
+}
+
+function formatChampionsText(order = {}) {
+  if (Array.isArray(order.champions) && order.champions.length > 0) {
+    return order.champions.slice(0, 4).join(", ");
+  }
+  return order.champion || "Fark Etmez";
+}
+
+app.get("/", (req, res) => {
+  res.status(200).send("ReBoosterLoL Sipariş Botu Aktif");
 });
 
 app.post("/api/create-order-channel", async (req, res) => {
-    try {
-        const { code, buyerDiscordId, paymentMethod, route, serverQueue, mode, roleChamp, options, price } = req.body;
+  try {
+    const {
+      orderCode = `RBL-${Math.floor(1000 + Math.random() * 9000)}`,
+      discordUserId,
+      paymentMethod = "IBAN / Havale & EFT",
+      totalPrice = "0 TL",
+      route = "Belirtilmedi",
+      server = "Turkey",
+      queueType = "Tekli Çiftli",
+      role = "Fark Etmez",
+      options = {},
+      champions = [],
+      champion,
+      hideChannelFromCustomer = false,
+    } = req.body || {};
 
-        if (!code || !/^\d{17,20}$/.test(String(buyerDiscordId || ""))) {
-            return res.status(400).json({ ok: false, error: "Geçersiz sipariş kodu veya Discord ID" });
-        }
-
-        const guild = await client.guilds.fetch(GUILD_ID);
-
-        let member = null;
-        try {
-            member = await guild.members.fetch(buyerDiscordId);
-        } catch {
-            member = null;
-        }
-
-        const permissionOverwrites = [
-            {
-                id: guild.roles.everyone.id,
-                deny: [PermissionFlagsBits.ViewChannel]
-            },
-            {
-                id: client.user.id,
-                allow: [
-                    PermissionFlagsBits.ViewChannel,
-                    PermissionFlagsBits.SendMessages,
-                    PermissionFlagsBits.ManageChannels,
-                    PermissionFlagsBits.ReadMessageHistory
-                ]
-            }
-        ];
-
-        if (member) {
-            permissionOverwrites.push({
-                id: member.id,
-                allow: [
-                    PermissionFlagsBits.ViewChannel,
-                    PermissionFlagsBits.SendMessages,
-                    PermissionFlagsBits.ReadMessageHistory
-                ]
-            });
-
-            if (APPROVED_ROLE_ID) {
-                try {
-                    await member.roles.add(APPROVED_ROLE_ID);
-                } catch (roleErr) {
-                    console.error("Rol verilemedi:", roleErr);
-                }
-            }
-        }
-
-        const uniqueSuffix = Date.now().toString().slice(-4);
-        const channel = await guild.channels.create({
-            name: `siparis-${code.toLowerCase()}-${uniqueSuffix}`,
-            type: ChannelType.GuildText,
-            parent: DETAILS_CATEGORY_ID,
-            permissionOverwrites
-        });
-
-        const embed = new EmbedBuilder()
-            .setColor(0xa855f7)
-            .setTitle(`Sipariş Detayları • ${code}`)
-            .addFields(
-                { name: "Müşteri", value: `<@${buyerDiscordId}> (\`${buyerDiscordId}\`)`, inline: true },
-                { name: "Ödeme Yöntemi", value: paymentMethod || "-", inline: true },
-                { name: "Toplam Tutar", value: price || "-", inline: true },
-                { name: "Rota", value: route || "-", inline: false },
-                { name: "Sunucu / Tür", value: serverQueue || "-", inline: true },
-                { name: "Mod & Rol/Şampiyon", value: `${mode || "-"} | ${roleChamp || "-"}`, inline: true },
-                {
-                    name: "Ek Seçenekler",
-                    value: `Flash: ${options?.flash || "-"} | Çevrimdışı: ${options?.offline || "-"} | +1 Win: ${options?.extraWin || "-"} | Yayın: ${options?.stream || "-"} | Öncelik: ${options?.priority || "-"}`,
-                    inline: false
-                }
-            )
-            .setTimestamp();
-
-        const introMessage = member
-            ? `${member} sipariş detay kanalın oluşturuldu! <@&${STAFF_ROLE_ID}> en kısa sürede seninle ilgilenecek.`
-            : `Sipariş oluşturuldu ancak <@${buyerDiscordId}> henüz sunucuda görünmüyor. <@&${STAFF_ROLE_ID}> en kısa sürede ilgilenecektir.`;
-
-        await channel.send({ content: introMessage, embeds: [embed] });
-
-        return res.json({ ok: true, channelId: channel.id });
-    } catch (err) {
-        console.error(err);
-        return res.status(500).json({ ok: false, error: "Kanal oluşturulamadı" });
+    if (!discordUserId || !/^\d{17,20}$/.test(String(discordUserId).trim())) {
+      return res.status(400).json({
+        ok: false,
+        error: "Geçerli bir 17-20 haneli Discord kullanıcı ID girilmelidir.",
+      });
     }
+
+    const cleanUserId = String(discordUserId).trim();
+    const guild = await client.guilds.fetch(GUILD_ID);
+    const member = await guild.members.fetch(cleanUserId).catch(() => null);
+
+    if (!member) {
+      return res.status(404).json({
+        ok: false,
+        error:
+          "Kullanıcı Discord sunucusunda bulunamadı. Önce sunucuya katıldığından emin olun.",
+      });
+    }
+
+    // Müşteriye onay rolünü ver (hata alırsa kanal oluşturmayı durdurma)
+    if (APPROVED_ROLE_ID) {
+      await member.roles.add(APPROVED_ROLE_ID).catch((err) => {
+        console.warn("Onay rolü verilemedi:", err.message);
+      });
+    }
+
+    const safeCodeSlug = String(orderCode)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, "");
+    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+    const channelName = `siparis-${safeCodeSlug}-${randomSuffix}`;
+
+    const permissionOverwrites = [
+      {
+        id: guild.roles.everyone.id,
+        deny: [PermissionFlagsBits.ViewChannel],
+      },
+      {
+        id: cleanUserId,
+        allow: hideChannelFromCustomer
+          ? []
+          : [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.SendMessages,
+              PermissionFlagsBits.ReadMessageHistory,
+            ],
+        deny: hideChannelFromCustomer ? [PermissionFlagsBits.ViewChannel] : [],
+      },
+      {
+        id: client.user.id,
+        allow: [
+          PermissionFlagsBits.ViewChannel,
+          PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.ManageChannels,
+          PermissionFlagsBits.ManageRoles,
+        ],
+      },
+    ];
+
+    if (STAFF_ROLE_ID) {
+      permissionOverwrites.push({
+        id: STAFF_ROLE_ID,
+        allow: [
+          PermissionFlagsBits.ViewChannel,
+          PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.ReadMessageHistory,
+          PermissionFlagsBits.ManageChannels,
+        ],
+      });
+    }
+
+    const channel = await guild.channels.create({
+      name: channelName,
+      type: ChannelType.GuildText,
+      parent: DETAILS_CATEGORY_ID || undefined,
+      permissionOverwrites,
+    });
+
+    const championsText = formatChampionsText({ champions, champion });
+    const optionsText = formatOptionsText(options);
+    const staffMention = STAFF_ROLE_ID ? `<@&${STAFF_ROLE_ID}>` : "Yetkili";
+
+    const orderEmbed = new EmbedBuilder()
+      .setColor(0x7c3aed)
+      .setTitle(`Sipariş Detayları • ${orderCode}`)
+      .addFields(
+        {
+          name: "Müşteri",
+          value: `<@${cleanUserId}> (\`${cleanUserId}\`)`,
+          inline: true,
+        },
+        {
+          name: "Ödeme Yöntemi",
+          value: `\`${paymentMethod}\``,
+          inline: true,
+        },
+        {
+          name: "Toplam Tutar",
+          value: `**${totalPrice}**`,
+          inline: true,
+        },
+        {
+          name: "Rota",
+          value: `**${route}**`,
+          inline: false,
+        },
+        {
+          name: "Sunucu / Tür",
+          value: `${server} • ${queueType}`,
+          inline: true,
+        },
+        {
+          name: "Rol & Şampiyon",
+          value: `${role} • ${championsText}`,
+          inline: true,
+        },
+        {
+          name: "Ek Seçenekler",
+          value: optionsText,
+          inline: false,
+        }
+      )
+      .setFooter({ text: `ReBoosterLoL • Sipariş Kodu: ${orderCode}` })
+      .setTimestamp();
+
+    await channel.send({
+      content: `${staffMention} • <@${cleanUserId}> için **${orderCode}** kodlu sipariş kanalını açtı. Ödeme kontrolü ve detaylar için buradan devam edebilirsiniz.`,
+      embeds: [orderEmbed],
+    });
+
+    console.log(`Yeni sipariş kanalı oluşturuldu: #${channel.name} (${orderCode})`);
+
+    return res.status(200).json({
+      ok: true,
+      orderCode,
+      channelId: channel.id,
+      channelName: channel.name,
+    });
+  } catch (error) {
+    console.error("Sipariş kanalı oluşturma hatası:", error);
+    return res.status(500).json({
+      ok: false,
+      error: "Sipariş kanalı oluşturulurken bir hata oluştu.",
+    });
+  }
 });
 
-client.login(BOT_TOKEN);
+client.login(DISCORD_BOT_TOKEN);
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Bot sunucusu dinleniyor: ${PORT}`));
+app.listen(PORT, () => {
+  console.log(`Bot sunucusu dinleniyor: ${PORT}`);
+});
