@@ -225,7 +225,8 @@ app.post("/api/create-order-channel", async (req, res) => {
       .setTimestamp();
 
     await channel.send({
-      content: `${staffMention} • <@${cleanUserId}> için **${orderCode}** kodlu sipariş kanalını açtı. Ödeme kontrolü ve detaylar için buradan devam edebilirsiniz.`,
+      content: `• <@${cleanUserId}> için **${orderCode}** kodlu sipariş kanalı açıldı. Ödeme kontrolü ve detaylar için buradan devam edebilirsiniz.
+      ${staffMention} en kısa sürede seninle ilgilenecek..`,
       embeds: [orderEmbed],
     });
 
