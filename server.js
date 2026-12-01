@@ -36,12 +36,19 @@ client.once("clientReady", () => {
   console.log(`Bot aktif: ${client.user.tag}`);
 });
 
+function toYesNo(val) {
+  if (typeof val === "boolean") return val ? "Evet" : "Hayır";
+  const str = String(val ?? "").trim().toLowerCase();
+  if (["evet", "yes", "true", "1", "aktif", "açık"].includes(str)) return "Evet";
+  return "Hayır";
+}
+
 function formatOptionsText(options = {}) {
   const flash = options.flash || "D";
-  const offline = options.offline ? "Evet" : "Hayır";
-  const extraWin = options.extraWin ? "Evet" : "Hayır";
-  const stream = options.stream ? "Evet" : "Hayır";
-  const priority = options.priority ? "Evet" : "Hayır";
+  const offline = toYesNo(options.offline);
+  const extraWin = toYesNo(options.extraWin);
+  const stream = toYesNo(options.stream);
+  const priority = toYesNo(options.priority);
 
   return [
     `**Flash:** ${flash}`,
