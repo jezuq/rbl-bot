@@ -50,7 +50,7 @@ async function registerSlashCommands(botClient) {
   const appId = botClient?.user?.id;
   if (!appId || !DISCORD_BOT_TOKEN) return;
 
-  const key = `${appId}:${GUILD_ID || "global"}`;
+  const key = `${appId}:global-only`;
   if (registeredForKey === key) return;
 
   const rest = new REST({ version: "10" }).setToken(DISCORD_BOT_TOKEN);
@@ -59,7 +59,7 @@ async function registerSlashCommands(botClient) {
     if (GUILD_ID && /^\d{17,20}$/.test(GUILD_ID)) {
       await rest.put(
         Routes.applicationGuildCommands(appId, GUILD_ID),
-        { body: slashCommands }
+        { body: [] }
       );
     }
     await rest.put(
@@ -67,7 +67,7 @@ async function registerSlashCommands(botClient) {
       { body: slashCommands }
     );
     registeredForKey = key;
-    console.log("/site slash komutu kaydedildi.");
+    console.log("/site slash komutu tekil (global) olarak kaydedildi.");
   } catch (err) {
     console.error("/site slash komutu kaydedilemedi:", err?.message || err);
   }
