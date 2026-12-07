@@ -78,7 +78,7 @@ let loginInFlight = null;
 let reconnectTimer = null;
 let readyFiredForCurrentClient = false;
 
-function scheduleReconnect(delayMs = 5000) {
+function scheduleReconnect(delayMs = 8000) {
   if (reconnectTimer) return;
   reconnectTimer = setTimeout(async () => {
     reconnectTimer = null;
@@ -121,18 +121,18 @@ function createDiscordClient() {
 
   c.on("error", (err) => {
     console.error("Discord client hatası:", err?.message || err);
-    scheduleReconnect(5000);
+    scheduleReconnect(8000);
   });
 
   c.on("shardError", (err, shardId) => {
     console.error(`Shard ${shardId} hatası:`, err?.message || err);
-    scheduleReconnect(5000);
+    scheduleReconnect(8000);
   });
 
   c.on("shardDisconnect", (event, shardId) => {
     console.warn(`Shard ${shardId} bağlantısı koptu. Kod: ${event?.code}`);
     if (event?.code !== 1000) {
-      scheduleReconnect(5000);
+      scheduleReconnect(8000);
     }
   });
 
@@ -141,33 +141,6 @@ function createDiscordClient() {
   });
 
   return c;
-}
-
-function loginWithTimeout(botClient, token, timeoutMs = 15000) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      reject(new Error(`Discord giriş zaman aşımına uğradı (${timeoutMs}ms)`));
-    }, timeoutMs);
-
-    botClient
-      .login(token)
-      .then((res) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(res);
-      })
-      .catch((err) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        reject(err);
-      });
-  });
 }
 
 async function ensureDiscordLogin() {
@@ -179,14 +152,11 @@ async function ensureDiscordLogin() {
 
   loginInFlight = (async () => {
     try {
-      if (client) {
-        try {
-          client.destroy();
-        } catch {}
+      if (!client) {
+        client = createDiscordClient();
       }
-      client = createDiscordClient();
       console.log("Discord botuna giriş yapılıyor...");
-      await loginWithTimeout(client, DISCORD_BOT_TOKEN, 15000);
+      await client.login(DISCORD_BOT_TOKEN);
       if (client.isReady() && !readyFiredForCurrentClient) {
         readyFiredForCurrentClient = true;
         console.log(`Bot aktif: ${client.user.tag} (${client.user.id})`);
@@ -198,7 +168,8 @@ async function ensureDiscordLogin() {
       try {
         client?.destroy();
       } catch {}
-      scheduleReconnect(6000);
+      client = null;
+      scheduleReconnect(8000);
       throw err;
     } finally {
       loginInFlight = null;
