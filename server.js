@@ -58,7 +58,7 @@ function createDiscordClient() {
   return c;
 }
 
-async function loginDiscordWithTimeout(timeoutMs = 10000) {
+async function ensureDiscordLogin() {
   if (client.isReady()) return client;
 
   if (loginInFlight) {
@@ -67,26 +67,8 @@ async function loginDiscordWithTimeout(timeoutMs = 10000) {
 
   loginInFlight = (async () => {
     try {
-      try {
-        await client.destroy();
-      } catch (_) {}
-
-      client = createDiscordClient();
       console.log("Discord botuna giriş yapılıyor...");
-
-      const loginPromise = client.login(DISCORD_BOT_TOKEN);
-      const readyPromise = new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          reject(new Error(`Discord bağlantısı ${timeoutMs}ms içinde tamamlanamadı.`));
-        }, timeoutMs);
-
-        client.once("clientReady", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-
-      await Promise.all([loginPromise, readyPromise]);
+      await client.login(DISCORD_BOT_TOKEN);
       return client;
     } catch (err) {
       console.error("Discord giriş hatası:", err?.message || err);
@@ -164,7 +146,7 @@ app.post("/api/create-order-channel", async (req, res) => {
       });
     }
 
-    const activeClient = await loginDiscordWithTimeout(10000);
+    const activeClient = await ensureDiscordLogin();
 
     const cleanUserId = String(discordUserId).trim();
     const guild = await activeClient.guilds.fetch(GUILD_ID);
@@ -319,5 +301,5 @@ app.post("/api/create-order-channel", async (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Bot sunucusu dinleniyor: ${PORT}`);
-  loginDiscordWithTimeout(10000).catch(() => {});
+  ensureDiscordLogin().catch(() => {});
 });
