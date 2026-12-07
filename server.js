@@ -36,6 +36,32 @@ client.once("clientReady", () => {
   console.log(`Bot aktif: ${client.user.tag}`);
 });
 
+client.on("error", (err) => {
+  console.error("Discord client hatası:", err);
+});
+
+client.on("shardDisconnect", (event, shardId) => {
+  console.warn(`Shard ${shardId} bağlantısı koptu:`, event?.code);
+});
+
+async function ensureBotReady() {
+  if (client.isReady()) return;
+  console.log("Discord botu hazır değil, giriş deneniyor...");
+  await client.login(DISCORD_BOT_TOKEN);
+  if (!client.isReady()) {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("Discord botu zaman aşımına uğradı.")),
+        15000
+      );
+      client.once("clientReady", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+}
+
 function toYesNo(val) {
   if (typeof val === "boolean") return val ? "Evet" : "Hayır";
   const str = String(val ?? "").trim().toLowerCase();
@@ -96,11 +122,14 @@ app.post("/api/create-order-channel", async (req, res) => {
       });
     }
 
+    await ensureBotReady();
+
     const cleanUserId = String(discordUserId).trim();
     const guild = await client.guilds.fetch(GUILD_ID);
     const member = await guild.members.fetch(cleanUserId).catch(() => null);
 
     if (!member) {
+      console.warn("Kullanıcı sunucuda bulunamadı:", cleanUserId);
       return res.status(404).json({
         ok: false,
         error:
@@ -225,8 +254,7 @@ app.post("/api/create-order-channel", async (req, res) => {
       .setTimestamp();
 
     await channel.send({
-      content: `• <@${cleanUserId}> için **${orderCode}** kodlu sipariş kanalı açıldı. Ödeme kontrolü ve detaylar için buradan devam edebilirsiniz.
-•${staffMention} *en kısa sürede seninle ilgilenecek..*`,
+      content: `${staffMention} • <@${cleanUserId}> için **${orderCode}** kodlu sipariş kanalını açtı. Ödeme kontrolü ve detaylar için buradan devam edebilirsiniz.`,
       embeds: [orderEmbed],
     });
 
@@ -247,7 +275,9 @@ app.post("/api/create-order-channel", async (req, res) => {
   }
 });
 
-client.login(DISCORD_BOT_TOKEN);
+client.login(DISCORD_BOT_TOKEN).catch((err) => {
+  console.error("İlk Discord girişi başarısız:", err);
+});
 
 app.listen(PORT, () => {
   console.log(`Bot sunucusu dinleniyor: ${PORT}`);
