@@ -33,6 +33,17 @@ if (!DISCORD_BOT_TOKEN) {
 
 let client = createDiscordClient();
 let loginInFlight = null;
+let reconnectTimer = null;
+
+function scheduleReconnect(delayMs = 5000) {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(async () => {
+    reconnectTimer = null;
+    if (!client?.isReady()) {
+      await ensureDiscordLogin().catch(() => {});
+    }
+  }, delayMs);
+}
 
 function createDiscordClient() {
   const c = new Client({
@@ -45,10 +56,19 @@ function createDiscordClient() {
 
   c.on("error", (err) => {
     console.error("Discord client hatası:", err?.message || err);
+    scheduleReconnect(5000);
+  });
+
+  c.on("shardError", (err, shardId) => {
+    console.error(`Shard ${shardId} hatası:`, err?.message || err);
+    scheduleReconnect(5000);
   });
 
   c.on("shardDisconnect", (event, shardId) => {
     console.warn(`Shard ${shardId} bağlantısı koptu. Kod: ${event?.code}`);
+    if (event?.code !== 1000) {
+      scheduleReconnect(5000);
+    }
   });
 
   c.on("invalidated", () => {
