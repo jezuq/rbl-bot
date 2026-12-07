@@ -14,52 +14,89 @@ app.use(express.json());
 
 const PORT = process.env.PORT || 3000;
 
-const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN;
-const GUILD_ID = process.env.DISCORD_GUILD_ID || "1574572802802057348";
-const DETAILS_CATEGORY_ID =
-  process.env.DISCORD_DETAILS_CATEGORY_ID || "1574577442847330395";
-const APPROVED_ROLE_ID =
-  process.env.DISCORD_APPROVED_ROLE_ID || "1574575575643717813";
-const STAFF_ROLE_ID =
-  process.env.DISCORD_STAFF_ROLE_ID || "1577108233825296504";
+const DISCORD_BOT_TOKEN = (process.env.DISCORD_BOT_TOKEN || "").trim();
+const GUILD_ID = (process.env.DISCORD_GUILD_ID || "1574572802802057348").trim();
+const DETAILS_CATEGORY_ID = (
+  process.env.DISCORD_DETAILS_CATEGORY_ID || "1574577442847330395"
+).trim();
+const APPROVED_ROLE_ID = (
+  process.env.DISCORD_APPROVED_ROLE_ID || "1574575575643717813"
+).trim();
+const STAFF_ROLE_ID = (
+  process.env.DISCORD_STAFF_ROLE_ID || "1577108233825296504"
+).trim();
 
 if (!DISCORD_BOT_TOKEN) {
-  console.error("HATA: DISCORD_BOT_TOKEN ortam değişkeni tanımlı değil.");
+  console.error("HATA: DISCORD_BOT_TOKEN ortam değişkeni tanımlı değil veya boş.");
   process.exit(1);
 }
 
-const client = new Client({
-  intents: [GatewayIntentBits.Guilds],
-});
+let client = createDiscordClient();
+let loginInFlight = null;
 
-client.once("clientReady", () => {
-  console.log(`Bot aktif: ${client.user.tag}`);
-});
+function createDiscordClient() {
+  const c = new Client({
+    intents: [GatewayIntentBits.Guilds],
+  });
 
-client.on("error", (err) => {
-  console.error("Discord client hatası:", err);
-});
+  c.once("clientReady", () => {
+    console.log(`Bot aktif: ${c.user.tag} (${c.user.id})`);
+  });
 
-client.on("shardDisconnect", (event, shardId) => {
-  console.warn(`Shard ${shardId} bağlantısı koptu:`, event?.code);
-});
+  c.on("error", (err) => {
+    console.error("Discord client hatası:", err?.message || err);
+  });
 
-async function ensureBotReady() {
-  if (client.isReady()) return;
-  console.log("Discord botu hazır değil, giriş deneniyor...");
-  await client.login(DISCORD_BOT_TOKEN);
-  if (!client.isReady()) {
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new Error("Discord botu zaman aşımına uğradı.")),
-        15000
-      );
-      client.once("clientReady", () => {
-        clearTimeout(timer);
-        resolve();
-      });
-    });
+  c.on("shardDisconnect", (event, shardId) => {
+    console.warn(`Shard ${shardId} bağlantısı koptu. Kod: ${event?.code}`);
+  });
+
+  c.on("invalidated", () => {
+    console.error("HATA: Discord bot tokeni geçersiz veya iptal edilmiş (invalidated).");
+  });
+
+  return c;
+}
+
+async function loginDiscordWithTimeout(timeoutMs = 10000) {
+  if (client.isReady()) return client;
+
+  if (loginInFlight) {
+    return loginInFlight;
   }
+
+  loginInFlight = (async () => {
+    try {
+      try {
+        await client.destroy();
+      } catch (_) {}
+
+      client = createDiscordClient();
+      console.log("Discord botuna giriş yapılıyor...");
+
+      const loginPromise = client.login(DISCORD_BOT_TOKEN);
+      const readyPromise = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(new Error(`Discord bağlantısı ${timeoutMs}ms içinde tamamlanamadı.`));
+        }, timeoutMs);
+
+        client.once("clientReady", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+
+      await Promise.all([loginPromise, readyPromise]);
+      return client;
+    } catch (err) {
+      console.error("Discord giriş hatası:", err?.message || err);
+      throw err;
+    } finally {
+      loginInFlight = null;
+    }
+  })();
+
+  return loginInFlight;
 }
 
 function toYesNo(val) {
@@ -93,7 +130,12 @@ function formatChampionsText(order = {}) {
 }
 
 app.get("/", (req, res) => {
-  res.status(200).send("ReBoosterLoL Sipariş Botu Aktif");
+  res.status(200).json({
+    ok: true,
+    service: "ReBoosterLoL Sipariş Botu Aktif",
+    botReady: Boolean(client?.isReady()),
+    botTag: client?.user?.tag || null,
+  });
 });
 
 app.post("/api/create-order-channel", async (req, res) => {
@@ -122,10 +164,10 @@ app.post("/api/create-order-channel", async (req, res) => {
       });
     }
 
-    await ensureBotReady();
+    const activeClient = await loginDiscordWithTimeout(10000);
 
     const cleanUserId = String(discordUserId).trim();
-    const guild = await client.guilds.fetch(GUILD_ID);
+    const guild = await activeClient.guilds.fetch(GUILD_ID);
     const member = await guild.members.fetch(cleanUserId).catch(() => null);
 
     if (!member) {
@@ -154,8 +196,8 @@ app.post("/api/create-order-channel", async (req, res) => {
       type: ChannelType.GuildText,
     };
 
-    if (DETAILS_CATEGORY_ID && /^\d{17,20}$/.test(String(DETAILS_CATEGORY_ID).trim())) {
-      createPayload.parent = String(DETAILS_CATEGORY_ID).trim();
+    if (DETAILS_CATEGORY_ID && /^\d{17,20}$/.test(DETAILS_CATEGORY_ID)) {
+      createPayload.parent = DETAILS_CATEGORY_ID;
     }
 
     const channel = await guild.channels.create(createPayload);
@@ -178,9 +220,9 @@ app.post("/api/create-order-channel", async (req, res) => {
       },
     ];
 
-    if (client.user?.id) {
+    if (activeClient.user?.id) {
       overwrites.push({
-        id: client.user.id,
+        id: activeClient.user.id,
         allow: [
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
@@ -191,9 +233,9 @@ app.post("/api/create-order-channel", async (req, res) => {
       });
     }
 
-    if (STAFF_ROLE_ID && /^\d{17,20}$/.test(String(STAFF_ROLE_ID).trim())) {
+    if (STAFF_ROLE_ID && /^\d{17,20}$/.test(STAFF_ROLE_ID)) {
       overwrites.push({
-        id: String(STAFF_ROLE_ID).trim(),
+        id: STAFF_ROLE_ID,
         allow: [
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
@@ -267,18 +309,15 @@ app.post("/api/create-order-channel", async (req, res) => {
       channelName: channel.name,
     });
   } catch (error) {
-    console.error("Sipariş kanalı oluşturma hatası:", error);
+    console.error("Sipariş kanalı oluşturma hatası:", error?.message || error);
     return res.status(500).json({
       ok: false,
-      error: "Sipariş kanalı oluşturulurken bir hata oluştu.",
+      error: error?.message || "Sipariş kanalı oluşturulurken bir hata oluştu.",
     });
   }
 });
 
-client.login(DISCORD_BOT_TOKEN).catch((err) => {
-  console.error("İlk Discord girişi başarısız:", err);
-});
-
 app.listen(PORT, () => {
   console.log(`Bot sunucusu dinleniyor: ${PORT}`);
+  loginDiscordWithTimeout(10000).catch(() => {});
 });
