@@ -29,7 +29,7 @@ const STAFF_ROLE_ID = (
   process.env.DISCORD_STAFF_ROLE_ID || "1577108233825296504"
 ).trim();
 const SITE_URL = (
-  process.env.SITE_URL || "https://rebooster.onrender.com"
+  process.env.SITE_URL || "https://jezuq.github.io/ReBooster/"
 ).trim();
 
 if (!DISCORD_BOT_TOKEN) {
