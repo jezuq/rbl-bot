@@ -6,6 +6,9 @@ import {
   EmbedBuilder,
   PermissionFlagsBits,
   ChannelType,
+  REST,
+  Routes,
+  SlashCommandBuilder,
 } from "discord.js";
 
 const app = express();
@@ -25,10 +28,39 @@ const APPROVED_ROLE_ID = (
 const STAFF_ROLE_ID = (
   process.env.DISCORD_STAFF_ROLE_ID || "1577108233825296504"
 ).trim();
+const SITE_URL = (
+  process.env.SITE_URL || "https://rebooster.onrender.com"
+).trim();
 
 if (!DISCORD_BOT_TOKEN) {
   console.error("HATA: DISCORD_BOT_TOKEN ortam değişkeni tanımlı değil veya boş.");
   process.exit(1);
+}
+
+const slashCommands = [
+  new SlashCommandBuilder()
+    .setName("site")
+    .setDescription("ReBoosterLoL sipariş ve ana sayfa bağlantısını gösterir")
+    .toJSON(),
+];
+
+let commandsRegisteredForUserId = null;
+
+async function registerSlashCommands(botClient) {
+  if (!botClient?.user?.id || !DISCORD_BOT_TOKEN) return;
+  if (commandsRegisteredForUserId === botClient.user.id) return;
+
+  const rest = new REST({ version: "10" }).setToken(DISCORD_BOT_TOKEN);
+  try {
+    await rest.put(
+      Routes.applicationCommands(botClient.user.id),
+      { body: slashCommands }
+    );
+    commandsRegisteredForUserId = botClient.user.id;
+    console.log("/site slash komutu kaydedildi.");
+  } catch (err) {
+    console.error("/site slash komutu kaydedilemedi:", err?.message || err);
+  }
 }
 
 let client = createDiscordClient();
@@ -50,8 +82,23 @@ function createDiscordClient() {
     intents: [GatewayIntentBits.Guilds],
   });
 
-  c.once("clientReady", () => {
+  c.once("clientReady", async () => {
     console.log(`Bot aktif: ${c.user.tag} (${c.user.id})`);
+    await registerSlashCommands(c);
+  });
+
+  c.on("interactionCreate", async (interaction) => {
+    if (!interaction.isChatInputCommand()) return;
+
+    if (interaction.commandName === "site") {
+      try {
+        await interaction.reply({
+          content: `🌐 **ReBoosterLoL Web Sitesi:** [Sipariş & Ana Sayfa](${SITE_URL})\n${SITE_URL}`,
+        });
+      } catch (err) {
+        console.error("/site komutu yanıtlanırken hata:", err?.message || err);
+      }
+    }
   });
 
   c.on("error", (err) => {
