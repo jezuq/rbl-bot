@@ -44,28 +44,39 @@ const slashCommands = [
     .toJSON(),
 ];
 
-let commandsRegisteredForUserId = null;
+let registeredForKey = null;
 
 async function registerSlashCommands(botClient) {
-  if (!botClient?.user?.id || !DISCORD_BOT_TOKEN) return;
-  if (commandsRegisteredForUserId === botClient.user.id) return;
+  const appId = botClient?.user?.id;
+  if (!appId || !DISCORD_BOT_TOKEN) return;
+
+  const key = `${appId}:${GUILD_ID || "global"}`;
+  if (registeredForKey === key) return;
 
   const rest = new REST({ version: "10" }).setToken(DISCORD_BOT_TOKEN);
+
   try {
+    if (GUILD_ID && /^\d{17,20}$/.test(GUILD_ID)) {
+      await rest.put(
+        Routes.applicationGuildCommands(appId, GUILD_ID),
+        { body: slashCommands }
+      );
+    }
     await rest.put(
-      Routes.applicationCommands(botClient.user.id),
+      Routes.applicationCommands(appId),
       { body: slashCommands }
     );
-    commandsRegisteredForUserId = botClient.user.id;
+    registeredForKey = key;
     console.log("/site slash komutu kaydedildi.");
   } catch (err) {
     console.error("/site slash komutu kaydedilemedi:", err?.message || err);
   }
 }
 
-let client = createDiscordClient();
+let client = null;
 let loginInFlight = null;
 let reconnectTimer = null;
+let readyFiredForCurrentClient = false;
 
 function scheduleReconnect(delayMs = 5000) {
   if (reconnectTimer) return;
@@ -78,11 +89,15 @@ function scheduleReconnect(delayMs = 5000) {
 }
 
 function createDiscordClient() {
+  readyFiredForCurrentClient = false;
+
   const c = new Client({
     intents: [GatewayIntentBits.Guilds],
   });
 
   const onReadyHandler = async () => {
+    if (readyFiredForCurrentClient) return;
+    readyFiredForCurrentClient = true;
     console.log(`Bot aktif: ${c.user.tag} (${c.user.id})`);
     await registerSlashCommands(c);
   };
@@ -128,8 +143,35 @@ function createDiscordClient() {
   return c;
 }
 
+function loginWithTimeout(botClient, token, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`Discord giriş zaman aşımına uğradı (${timeoutMs}ms)`));
+    }, timeoutMs);
+
+    botClient
+      .login(token)
+      .then((res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(res);
+      })
+      .catch((err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 async function ensureDiscordLogin() {
-  if (client.isReady()) return client;
+  if (client?.isReady()) return client;
 
   if (loginInFlight) {
     return loginInFlight;
@@ -137,11 +179,25 @@ async function ensureDiscordLogin() {
 
   loginInFlight = (async () => {
     try {
+      if (client) {
+        try {
+          client.destroy();
+        } catch {}
+      }
+      client = createDiscordClient();
       console.log("Discord botuna giriş yapılıyor...");
-      await client.login(DISCORD_BOT_TOKEN);
+      await loginWithTimeout(client, DISCORD_BOT_TOKEN, 15000);
+      if (client.isReady() && !readyFiredForCurrentClient) {
+        readyFiredForCurrentClient = true;
+        console.log(`Bot aktif: ${client.user.tag} (${client.user.id})`);
+        await registerSlashCommands(client);
+      }
       return client;
     } catch (err) {
       console.error("Discord giriş hatası:", err?.message || err);
+      try {
+        client?.destroy();
+      } catch {}
       scheduleReconnect(6000);
       throw err;
     } finally {
