@@ -82,10 +82,13 @@ function createDiscordClient() {
     intents: [GatewayIntentBits.Guilds],
   });
 
-  c.once("clientReady", async () => {
+  const onReadyHandler = async () => {
     console.log(`Bot aktif: ${c.user.tag} (${c.user.id})`);
     await registerSlashCommands(c);
-  });
+  };
+
+  c.once("clientReady", onReadyHandler);
+  c.once("ready", onReadyHandler);
 
   c.on("interactionCreate", async (interaction) => {
     if (!interaction.isChatInputCommand()) return;
@@ -139,6 +142,7 @@ async function ensureDiscordLogin() {
       return client;
     } catch (err) {
       console.error("Discord giriş hatası:", err?.message || err);
+      scheduleReconnect(6000);
       throw err;
     } finally {
       loginInFlight = null;
